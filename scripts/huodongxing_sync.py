@@ -3,15 +3,15 @@
 """
 活动行活动数据同步脚本
 - 从活动行公开接口抓取组织下的所有活动
-- 自动去重，upsert 到 MySQL 数据库
+- 保存为 JSON 文件，供 PHP 端拉取
 - 用于 GitHub Actions 定时运行
 """
 
 import requests
-import pymysql
 import os
 import re
 import time
+import json
 from datetime import datetime
 
 # ========== 配置（从环境变量读取） ==========
@@ -19,15 +19,7 @@ ORG_ID = os.getenv('HDX_ORG_ID', '981418749601')
 PAGE_SIZE = 10
 MAX_PAGES = 10  # 最多抓10页，防止死循环
 
-# 数据库配置
-DB_HOST = os.getenv('DB_HOST', '127.0.0.1')
-DB_PORT = int(os.getenv('DB_PORT', 3306))
-DB_USER = os.getenv('DB_USER', 'root')
-DB_PASSWORD = os.getenv('DB_PASSWORD', '')
-DB_NAME = os.getenv('DB_NAME', '')
-DB_CHARSET = os.getenv('DB_CHARSET', 'utf8mb4')
-
-TABLE_NAME = 'huodongxing_activities'
+OUTPUT_FILE = os.getenv('OUTPUT_FILE', 'data/activities.json')
 
 API_URL = 'https://www.huodongxing.com/org/moreevents'
 HEADERS = {
@@ -54,7 +46,6 @@ def fetch_activities():
             break
 
         if not isinstance(data, list):
-            # 可能返回了错误
             if isinstance(data, dict) and data.get('AjaxErrStatus'):
                 print(f'活动行返回错误: {data.get("AjaxErrMsg")}')
             break
@@ -65,12 +56,11 @@ def fetch_activities():
         all_activities.extend(data)
         print(f'  本页 {len(data)} 条，累计 {len(all_activities)} 条')
 
-        # 最后一页不足 PAGE_SIZE 条，结束
         if len(data) < PAGE_SIZE:
             break
 
         page += 1
-        time.sleep(1)  # 慢点爬
+        time.sleep(1)
 
     return all_activities
 
@@ -86,27 +76,16 @@ def parse_dotnet_date(date_str):
     return datetime.fromtimestamp(timestamp).strftime('%Y-%m-%d %H:%M:%S')
 
 
-def upsert_to_db(activities):
-    """把活动数据 upsert 到数据库"""
-    if not activities:
-        print('没有数据需要同步')
-        return 0
+def process_activities(activities):
+    """处理活动数据，格式化字段"""
+    result = []
+    seen = set()
 
-    conn = pymysql.connect(
-        host=DB_HOST,
-        port=DB_PORT,
-        user=DB_USER,
-        password=DB_PASSWORD,
-        database=DB_NAME,
-        charset=DB_CHARSET,
-    )
-    cursor = conn.cursor()
-
-    count = 0
     for act in activities:
         activity_id = act.get('Id')
-        if not activity_id:
+        if not activity_id or activity_id in seen:
             continue
+        seen.add(activity_id)
 
         title = act.get('Title', '')
         logo_raw = act.get('Logo', '')
@@ -141,43 +120,23 @@ def upsert_to_db(activities):
 
         url = f'https://www.huodongxing.com/event/{activity_id}'
 
-        sql = f"""
-        INSERT INTO {TABLE_NAME}
-            (activity_id, title, addr, address, city, start_time, end_time,
-             url, logo, `max`, num, status, follows, created_at, updated_at)
-        VALUES
-            (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), NOW())
-        ON DUPLICATE KEY UPDATE
-            title = VALUES(title),
-            addr = VALUES(addr),
-            address = VALUES(address),
-            city = VALUES(city),
-            start_time = VALUES(start_time),
-            end_time = VALUES(end_time),
-            url = VALUES(url),
-            logo = VALUES(logo),
-            `max` = VALUES(`max`),
-            num = VALUES(num),
-            status = VALUES(status),
-            follows = VALUES(follows),
-            updated_at = NOW()
-        """
+        result.append({
+            'activity_id': activity_id,
+            'title': title,
+            'addr': addr,
+            'address': address,
+            'city': city,
+            'start_time': start_time,
+            'end_time': end_time,
+            'url': url,
+            'logo': logo,
+            'max': max_instance,
+            'num': instance_number,
+            'status': status,
+            'follows': follows,
+        })
 
-        try:
-            cursor.execute(sql, (
-                activity_id, title, addr, address, city,
-                start_time, end_time, url, logo,
-                max_instance, instance_number, status, follows
-            ))
-            count += 1
-        except Exception as e:
-            print(f'插入活动 {activity_id} 失败: {e}')
-
-    conn.commit()
-    cursor.close()
-    conn.close()
-
-    return count
+    return result
 
 
 def main():
@@ -190,23 +149,24 @@ def main():
     activities = fetch_activities()
     print(f'\n共抓取到 {len(activities)} 条活动')
 
-    # 2. 去重（按Id）
-    seen = {}
-    unique_activities = []
-    for act in activities:
-        aid = act.get('Id')
-        if aid and aid not in seen:
-            seen[aid] = True
-            unique_activities.append(act)
-    print(f'去重后 {len(unique_activities)} 条')
+    # 2. 处理数据
+    processed = process_activities(activities)
+    print(f'去重处理后 {len(processed)} 条')
 
-    # 3. 入库
-    if unique_activities:
-        count = upsert_to_db(unique_activities)
-        print(f'\n成功同步 {count} 条活动到数据库')
-    else:
-        print('没有数据需要同步')
+    # 3. 保存为 JSON
+    output = {
+        'updated_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        'count': len(processed),
+        'activities': processed,
+    }
 
+    # 确保目录存在
+    os.makedirs(os.path.dirname(OUTPUT_FILE), exist_ok=True)
+
+    with open(OUTPUT_FILE, 'w', encoding='utf-8') as f:
+        json.dump(output, f, ensure_ascii=False, indent=2)
+
+    print(f'\n数据已保存到 {OUTPUT_FILE}')
     print('=' * 50)
     print('同步完成')
     print('=' * 50)
