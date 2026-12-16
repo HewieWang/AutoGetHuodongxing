@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-16 06:51:50",
+  "updated_at": "2026-12-16 21:59:08",
   "count": 14,
   "activities": [
     {
@@ -13,9 +13,9 @@
       "url": "https://www.huodongxing.com/event/5888999360200",
       "logo": "https://cdn.huodongxing.com/logo/202611/5888999360200/556181470772314.jpg",
       "max": 500,
-      "num": 19,
+      "num": 27,
       "status": 1,
-      "follows": 52
+      "follows": 94
     },
     {
       "activity_id": 1888000030500,
@@ -28,9 +28,9 @@
       "url": "https://www.huodongxing.com/event/1888000030500",
       "logo": "https://cdn.huodongxing.com/logo/202611/1888000030500/396184489800038.jpg",
       "max": 500,
-      "num": 363,
+      "num": 367,
       "status": 1,
-      "follows": 427
+      "follows": 434
     },
     {
       "activity_id": 2886691757600,
