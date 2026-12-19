@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-18 18:32:56",
+  "updated_at": "2026-12-19 17:59:38",
   "count": 14,
   "activities": [
     {
@@ -13,9 +13,9 @@
       "url": "https://www.huodongxing.com/event/5888999360200",
       "logo": "https://cdn.huodongxing.com/logo/202611/5888999360200/556181470772314.jpg",
       "max": 500,
-      "num": 59,
+      "num": 77,
       "status": 1,
-      "follows": 132
+      "follows": 152
     },
     {
       "activity_id": 1888000030500,
@@ -30,7 +30,7 @@
       "max": 500,
       "num": 366,
       "status": 3,
-      "follows": 433
+      "follows": 432
     },
     {
       "activity_id": 2886691757600,
